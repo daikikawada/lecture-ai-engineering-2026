@@ -53,7 +53,11 @@ def test_make_quiz_uses_a_term_from_the_requested_lecture():
 
 
 def test_make_quiz_reports_when_lecture_has_no_terms():
-    assert "第0回の用語が見つかりませんでした。" == tools.make_quiz(0)
+    result = tools.make_quiz(0)
+
+    assert "第0回の用語が見つかりませんでした。" in result
+    assert "クイズを作成できる講義回" in result
+    assert "これらの講義回から指定してください。" in result
 
 
 def test_save_learning_log_creates_directory_and_writes_utf8_content(tmp_path, monkeypatch):
@@ -76,3 +80,23 @@ def test_default_question_of_lecture1_is_answerable_from_glossary():
     assert "3レベル" in DEFAULT_QUESTION
     hits = json.loads(tools.search_glossary("3レベル"))
     assert hits[0]["term"] == "宿題の3レベル"
+
+
+def test_make_quiz_reports_available_lectures():
+    available_lectures = sorted({
+        term["lecture"]
+        for term in tools.load_glossary()
+    })
+
+    available = "、".join(
+        f"第{n}回" for n in available_lectures
+    )
+
+    for lecture in [-1, 0, 99]:
+        result = tools.make_quiz(lecture)
+
+        assert (
+            f"第{lecture}回の用語が見つかりませんでした。"
+            in result
+        )
+        assert available in result
