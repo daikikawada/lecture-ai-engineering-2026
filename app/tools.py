@@ -176,18 +176,48 @@ def search_graph(query: str) -> str:
         return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
 
 
+
 def make_quiz(lecture: int) -> str:
     """指定した回の用語から1つを選び、
     確認問題と答えを返す。
 
-    「第2回の確認問題を出して」のように、
-    復習用の問題を求められたときに使う。
+    lectureにはクイズを作成したい講義回を整数で指定する。
+    復習用の問題やクイズを求められたときに使う。
+    対応していない講義回が指定された場合は、
+    クイズを作成可能な講義回を案内する。
     """
-    terms = [term for term in load_glossary() if term["lecture"] == lecture]
-    if not terms:
-        return f"第{lecture}回の用語が見つかりませんでした。"
 
+    # 用語集を読み込む
+    glossary = load_glossary()
+
+    # クイズを作成可能な講義回を取得する
+    available_lectures = sorted({
+        term["lecture"] for term in glossary
+    })
+
+    # 指定された講義回の用語を抽出する
+    terms = [
+        term for term in glossary
+        if term["lecture"] == lecture
+    ]
+
+    # 指定された講義回の用語が存在しない場合
+    if not terms:
+        available = "、".join(
+            f"第{n}回" for n in available_lectures
+        )
+
+        return (
+            f"第{lecture}回の用語が見つかりませんでした。"
+            f"クイズを作成できる講義回は"
+            f"{available}です。"
+            "これらの講義回から指定してください。"
+        )
+
+    # 該当する用語からランダムに1つ選択する
     term = random.choice(terms)
+
+    # 問題と答えをJSON形式で返す
     return json.dumps(
         {
             "question": f"「{term['term']}」の意味は？",
@@ -195,6 +225,7 @@ def make_quiz(lecture: int) -> str:
         },
         ensure_ascii=False,
     )
+
 
 
 def save_learning_log(lecture: int, content: str) -> str:
