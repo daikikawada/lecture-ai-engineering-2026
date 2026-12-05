@@ -66,11 +66,14 @@
   `E1GNGIE8OR2YJH`
 
 - STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+  `HTTP/2 401`
 
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-05T09:36:12.550000+00:00 2026/12/05/[$LATEST]51a2dcc50ab04d46a67dbc8cac92f127 Using model: us.amazon.nova-lite-v1:0
+2026-12-05T09:36:13.274000+00:00 2026/12/05/[$LATEST]51a2dcc50ab04d46a67dbc8cac92f127 Bedrock response: {"output": {"message": {"content": [{"text": "こんにちは！今日はどんなことをお手伝いできるでしょうか？質問や話したいことがあれば、どうぞお気軽にお話しください。楽しい時間を過ごしましょう！"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 2, "outputTokens": 38, "totalTokens": 40, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-05T09:36:13.291000+00:00 2026/12/05/[$LATEST]51a2dcc50ab04d46a67dbc8cac92f127 REPORT RequestId: 65ce4b32-da3c-492b-b4f4-e596a4e70fec    Duration: 2534.94 ms    Billed Duration: 2885 ms Memory Size: 128 MB     Max Memory Used: 90 MB  Init Duration: 349.20 ms
 ```
 
 - 気づき・疑問：
@@ -85,11 +88,82 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
+- どこまで進んだか：基礎
+
 - やったこと：
-- 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
+  - Terraformを用いてAWS上にチャットアプリをデプロイした。
+  - アプリの動作、認証による公開範囲、
+    AWSリソースの構成を確認した。
+  - Lambdaの実行ログとBedrockの料金をもとに、
+    月額推論費用を試算した。
+
+- 基礎の記録（動作・公開範囲・構成・月額試算）：
+
+  ### 動作
+
+  - 実行時刻：
+  - 使用モデル：us.amazon.nova-lite-v1:0
+  - 入力トークン数：
+  - 出力トークン数：
+  - 合計トークン数：
+  - Lambdaの実行時間：
+  - Lambdaの最大使用メモリ：
+  - チャットの動作結果：
+
+  ### 公開範囲
+
+  - Web画面はCloudFront経由で配信されており、
+    URLを知っている人はログイン画面を閲覧できる。
+  - Cognitoにあらかじめ登録されたユーザーのみ
+    ログインでき、一般利用者の自由なサインアップは
+    許可されていない。
+  - チャットAPIはCognitoによる認証が必要である。
+  - 未ログイン状態でのAPI呼び出し結果：
+  - S3バケットへのパブリックアクセスは禁止されている。
+
+  ### 構成
+
+  | 役割 | AWSサービス | Terraformリソース |
+  |---|---|---|
+  | 画面ファイルの保存 | S3 | aws_s3_bucket.website |
+  | Web画面の配信 | CloudFront | aws_cloudfront_distribution.website |
+  | 利用者認証 | Cognito | aws_cognito_user_pool.chatbot |
+  | APIの提供 | API Gateway | aws_api_gateway_rest_api.chatbot |
+  | バックエンド処理 | Lambda | aws_lambda_function.chat |
+  | LLM推論 | Bedrock | LambdaのMODEL_IDで指定 |
+  | 権限管理 | IAM | aws_iam_role.chat_lambda |
+  | ログ保存 | CloudWatch Logs | aws_cloudwatch_log_group.chat_lambda |
+
+  ### 月額試算
+
+  - 利用者数：100人
+  - 1人1日当たりの質問数：10回
+  - 月間利用日数：20日
+  - 月間質問数：20,000回
+  - 1質問当たりの入力トークン数：
+  - 1質問当たりの出力トークン数：
+  - 入力単価：0.06 USD / 100万トークン
+  - 出力単価：0.24 USD / 100万トークン
+  - 月額推論費用：
+
+  ※無料利用枠適用前の費用とする。
+  ※Bedrock以外のAWSサービスの費用は含まない。
+  ※会話履歴の増加に伴い、入力トークン数が増加する
+    可能性がある。
+
 - AI ツールを使った箇所と、自分で確かめた範囲：
+  - AIを利用してTerraformの実行ログの整理、
+    AWSリソースの役割の整理及び月額試算方法の
+    検討を行った。
+  - 自身でデプロイを実施し、plan及びapplyの結果を
+    確認した。
+
 - 気づき・疑問：
+  - IaCにより、アプリの配信、認証、API、バックエンド、
+    アクセス権限などを一元的に管理できることを理解した。
+  - LLMを利用したアプリでは、利用者数や質問回数だけで
+    なく、入力・出力トークン数が運用費用に影響することを
+    理解した。
 
 ### 実装 の記録
 
