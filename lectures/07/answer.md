@@ -169,8 +169,6 @@
 
 <!-- 実装まで進んだら書きます。 -->
 
-### 実装 の記録
-
 - 変更したところと理由：
 
   `simplechat/lambda/index.py` の `inferenceConfig` に含まれる
@@ -385,20 +383,398 @@
 
 - 戻し方と、戻した結果：
 
-  現時点では切り戻し未実施。
+  #### 切り戻しの目的
 
-  実装によるソースコードの変更及び検証結果を
-  Gitに登録した後、以下の手順で切り戻しを行う予定である。
+  maxTokensを256へ変更したソースコード及び検証結果を
+  Gitに登録した後、変更前の設定へ切り戻した。
 
-  1. index.pyのmaxTokensを256から512へ戻す。
-  2. git diffで変更内容を確認する。
-  3. terraform planでLambdaのコードのみが更新対象となる
-     ことを確認する。
-  4. terraform applyで元のコードを再デプロイする。
-  5. 同じ質問を入力し、Lambdaの実行ログからmaxTokensが
-     512に戻っていることを確認する。
-  6. terraform planで追加の変更がないことを確認する。
-  7. 切り戻し結果をanswer.mdに追記し、Gitに登録する。
+  実装と切り戻しを別々のコミットとして管理することで、
+  ソースコードの変更履歴及び検証結果を保存し、
+  過去の実装状態を参照できるようにした。
+
+  #### ① ソースコードの復元
+
+  `simplechat/lambda/index.py` の最大出力トークン数
+  （`maxTokens`）を256から512へ戻した。
+
+  git diffにより、変更箇所がmaxTokensの1行のみである
+  ことを確認した。
+
+  ```diff
+  - "maxTokens": 256,
+  + "maxTokens": 512,
+  ```
+
+  その他の生成設定及び使用モデルは変更していない。
+
+  #### ② 切り戻し時のplan
+
+  以下のコマンドにより、切り戻し用の変更計画を作成した。
+
+  ```bash
+  terraform plan -out=day7_rollback.tfplan
+  ```
+
+  **planの差分**
+
+  ```text
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+      ~ last_modified                  = "2026-12-05T13:22:27.000+0000" -> (known after apply)
+      ~ source_code_hash               = "YaS7RDMomU29YZh9z+0YuOgMtRt1MqcALycBqLjF1to=" -> "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+        tags                           = {}
+        # (30 unchanged attributes hidden)
+
+        # (4 unchanged blocks hidden)
+    }
+
+  Plan: 0 to add, 1 to change, 0 to destroy.
+  ```
+
+  **確認結果**
+
+  | 確認項目 | 結果 |
+  |---|---|
+  | 新規作成リソース数 | 0 |
+  | 更新リソース数 | 1 |
+  | 削除リソース数 | 0 |
+  | 更新対象 | aws_lambda_function.chat |
+  | 更新方法 | update in-place |
+  | source_code_hash | 変更前と同じ値へ復元 |
+  | 使用モデル | 変更なし |
+  | IAM・認証・公開範囲 | 変更計画なし |
+  | S3・CloudFront等 | 変更計画なし |
+
+  source_code_hashが、実装前のハッシュ値と完全に一致する
+  ことを確認した。
+
+  これにより、元のLambda用ZIPファイルと同じ内容に
+  復元する変更計画が作成されたことを確認できた。
+
+  #### ③ 切り戻し時に発生したエラーと対処
+
+  ローカルのソースコードを元に戻し、切り戻し用のplanを
+  作成した後、チャットアプリで同じ質問を入力したところ、
+  maxTokensが256のままであることを確認した。
+
+  これは、ソースコードの変更及びplanの作成のみでは、
+  AWS上で稼働しているLambdaのコードが更新されないため
+  であった。
+
+  その後、誤って実装時に使用した古いplanファイルを
+  適用しようとした。
+
+  ```bash
+  terraform apply day7.tfplan
+  ```
+
+  **発生したエラー**
+
+  ```text
+  Error: Saved plan is stale
+
+  The given plan file can no longer be applied because the
+  state was changed by another operation after the plan
+  was created.
+  ```
+
+  実装時のapplyによってTerraformのstateが更新されていたため、
+  古いplanファイルを再適用することができなかった。
+
+  また、このエラーによって切り戻しは実行されなかったため、
+  AWS上のLambdaはmaxTokensが256の設定のままであった。
+
+  | 確認時刻（JST） | 状況 | maxTokens |
+  |---|---|---:|
+  | 2026-12-05 22:17 | 実装前 | 512 |
+  | 2026-12-05 22:25 | 実装後 | 256 |
+  | 2026-12-05 23:19 | 切り戻し用plan作成後・apply前 | 256 |
+  | 2026-12-05 23:23 | 古いplanの適用エラー後 | 256 |
+  | 2026-12-05 23:26 | 正しいplanの適用後 | 512 |
+
+  エラーへの対処として、切り戻し用のplanを再作成し、
+  更新対象及び変更差分を再確認した。
+
+  ```bash
+  terraform plan -out=day7_rollback.tfplan
+  ```
+
+  古いplanファイルではなく、最新のstateに基づいて
+  作成した切り戻し用のplanファイルを適用することとした。
+
+  #### ④ 切り戻し時のapply
+
+  変更計画に問題がないことを確認した上で、
+  正しいplanファイルを指定してapplyを実行した。
+
+  ```bash
+  terraform apply day7_rollback.tfplan
+  ```
+
+  **applyの結果**
+
+  ```text
+  aws_lambda_function.chat: Modifying... [id=simplechat-chat]
+  aws_lambda_function.chat: Modifications complete after 7s [id=simplechat-chat]
+
+  Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+  ```
+
+  既存のLambda関数のみが更新され、
+  リソースの新規作成や削除を伴わずに
+  切り戻しが完了した。
+
+  #### ⑤ 切り戻し後の動作確認
+
+  変更前・変更後と同様に、新規会話で以下の質問を入力した。
+
+  > Terraformを用いてAWS上にWebアプリケーションを構築するメリットを3つ挙げ、それぞれの理由を説明してください。
+
+  CloudWatch LogsからLambdaの実行ログを取得し、
+  使用モデル、生成設定、トークン数及び実行時間を確認した。
+
+  **使用モデル**
+
+  ```text
+  Using model: us.amazon.nova-lite-v1:0
+  ```
+
+  **Bedrockへのリクエストペイロード**
+
+  ```json
+  {
+      "messages": [
+          {
+              "role": "user",
+              "content": [
+                  {
+                      "text": "Terraformを用いてAWS上にWebアプリケーションを構築するメリットを3つ挙げ、それぞれの理由を説明してください。"
+                  }
+              ]
+          }
+      ],
+      "inferenceConfig": {
+          "maxTokens": 512,
+          "stopSequences": [],
+          "temperature": 0.7,
+          "topP": 0.9
+      }
+  }
+  ```
+
+  ※実行ログのJSONを見やすく整形した。
+
+  実際のBedrockへのリクエストにおいて、
+  maxTokensが512へ復元されていることを確認した。
+
+  **Bedrockの応答情報（抜粋）**
+
+  ```json
+  {
+      "stopReason": "max_tokens",
+      "usage": {
+          "inputTokens": 25,
+          "outputTokens": 512,
+          "totalTokens": 537,
+          "cacheReadInputTokenCount": 0,
+          "cacheWriteInputTokenCount": 0
+      }
+  }
+  ```
+
+  **Lambdaの実行結果（REPORTから抜粋）**
+
+  ```text
+  Duration: 5728.16 ms
+  Billed Duration: 6101 ms
+  Memory Size: 128 MB
+  Max Memory Used: 90 MB
+  Init Duration: 371.87 ms
+  ```
+
+  **切り戻し後の回答内容**
+
+  以下の3つのメリットが提示された。
+
+  1. インフラストラクチャのコード化
+  2. 再現性と自動化
+  3. 柔軟性と拡張性
+
+  各項目の理由が説明されたが、変更前と同様に
+  3つ目のメリットの説明途中で最大出力トークン数に
+  到達し、生成が終了した。
+
+  変更後（maxTokens = 256）の最初の比較実験では
+  3つ目のメリットが提示されなかったのに対し、
+  切り戻し後は3つのメリットすべてが提示された。
+
+  #### ⑥ 実装から切り戻しまでの比較
+
+  | 比較項目 | 変更前 | 変更後 | 切り戻し後 |
+  |---|---:|---:|---:|
+  | 実行日時（JST） | 12/05 22:17 | 12/05 22:25 | 12/05 23:26 |
+  | 使用モデル | Nova Lite | Nova Lite | Nova Lite |
+  | maxTokens | 512 | 256 | 512 |
+  | temperature | 0.7 | 0.7 | 0.7 |
+  | topP | 0.9 | 0.9 | 0.9 |
+  | 入力トークン数 | 25 | 25 | 25 |
+  | 出力トークン数 | 512 | 256 | 512 |
+  | 合計トークン数 | 537 | 281 | 537 |
+  | stopReason | max_tokens | max_tokens | max_tokens |
+  | Bedrock API呼び出し時間（ms・概算） | 3574 | 2136 | 3914 |
+  | Lambda実行時間（ms） | 5333.56 | 3811.98 | 5728.16 |
+  | 課金対象実行時間（ms） | 5666 | 4154 | 6101 |
+  | 初期化時間（ms） | 331.64 | 341.97 | 371.87 |
+  | 割当メモリ（MB） | 128 | 128 | 128 |
+  | 最大使用メモリ（MB） | 90 | 90 | 90 |
+  | 月額推論費用（USD・試算） | 2.4876 | 1.2588 | 2.4876 |
+
+  ※変更後の値は、最初の変更前後の比較実験で取得した
+  実測値を使用した。
+
+  ※月額推論費用は、月間20,000回の質問を仮定した
+  Bedrock推論費用の試算値である。
+
+  **回答内容の比較**
+
+  | 評価項目 | 変更前（512） | 変更後（256） | 切り戻し後（512） |
+  |---|---|---|---|
+  | メリットを3つ提示 | できた | できなかった | できた |
+  | 理由の説明 | 3つとも説明あり | 2つ目の説明途中で終了 | 3つとも説明あり |
+  | 回答の完結性 | 未完結 | 未完結 | 未完結 |
+  | 応答終了理由 | max_tokens | max_tokens | max_tokens |
+
+  切り戻し後は、変更前と同じ出力トークン数及び
+  合計トークン数となり、月額推論費用の試算値も
+  変更前と一致した。
+
+  Lambdaの実行時間及び回答内容は変更前と完全には
+  一致しなかったが、LLMの出力のランダム性や
+  実行環境の変動があるためと考えられる。
+
+  #### ⑦ 切り戻し後の最終確認
+
+  Terraformの設定とAWS上のリソースの状態に
+  差分が残っていないことを確認するため、
+  以下のコマンドを実行した。
+
+  ```bash
+  terraform plan
+  ```
+
+  **最終planの結果**
+
+  ```text
+  No changes. Your infrastructure matches the configuration.
+
+  Terraform has compared your real infrastructure against
+  your configuration and found no differences, so no changes
+  are needed.
+  ```
+
+  Terraformの管理対象について、設定と実際の
+  AWSリソースの間に追加の変更が必要ないことを確認した。
+
+  以上により、maxTokensを512へ戻す切り戻しが
+  正常に完了したと判断した。
+
+  #### ⑧ 切り戻しの結果・考察
+
+  - ソースコードの復元、Terraformによる再デプロイ、
+    Bedrockへのリクエストペイロード及び最終planの
+    確認により、切り戻しが正常に完了したことを確認した。
+
+  - ローカルのソースコードを元に戻しただけでは、
+    AWS上で稼働しているアプリケーションは更新されない。
+    また、terraform planは変更計画を作成する処理であり、
+    実際のインフラ構成を変更する処理ではないことを、
+    実際の動作を通して理解した。
+
+  - 誤って古いplanファイルを適用した際に、
+    Saved plan is staleというエラーが発生した。
+    この経験から、planは作成時点のstateに依存しており、
+    stateが更新された後には以前のplanを適用できない
+    場合があることを理解した。
+
+  - Terraformには、古い変更計画の適用を防止する
+    安全機構が備わっていることを確認した。
+    エラー発生時には原因を確認し、最新のstateに基づいて
+    planを再作成し、内容を確認した上でapplyすることが
+    重要であると学んだ。
+
+  - terraform outputでモデルIDやURL等が正常に表示されても、
+    Pythonコード内の生成設定が反映されたことまでは
+    確認できない。CloudWatch Logsを用いて、実際にBedrockへ
+    送信されたリクエストを確認することが重要である。
+
+  - ソースコードの変更と切り戻しを別々にGitで管理し、
+    Terraformによるインフラの変更管理と組み合わせることで、
+    変更履歴の把握や過去の実装状態の再現が容易になると考えた。
+
+  - IaCはインフラの初回構築だけでなく、
+    既存システムの変更、影響範囲の確認、障害対応及び
+    安全な切り戻しにも有効であることを理解した。
+
+
+- AI ツールを使った箇所と、自分で確かめた範囲：
+
+  **実装**
+
+  - AIを利用して、設定変更の方針、再デプロイ及び
+    切り戻しの手順、実行ログの分析、変更前後の
+    比較方法及び推論費用の試算方法を検討した。
+
+  - 講義資料のモデル利用制限を自身で確認し、
+    使用モデルをNova Liteのままとして、
+    maxTokensのみを変更する方針とした。
+
+  - ソースコードの変更、git diffによる差分確認、
+    terraform plan及びapply、ブラウザでの動作確認、
+    CloudWatch Logsによる実行ログの取得を自身で実施した。
+
+  - 切り戻し時に古いplanファイルを適用してしまい、
+    エラーが発生したが、切り戻し用のplanを再作成し、
+    正しいplanファイルを適用することで復旧した。
+
+  - 最終的に、Bedrockへのリクエストペイロード及び
+    terraform planの結果を確認し、元の設定へ
+    正常に復元されたことを自身で確認した。
+
+- 気づき・疑問：
+  **実装版**
+
+  - Pythonコードの1行の変更であっても、
+    TerraformがZIPファイルのハッシュ値の変化を検知し、
+    該当するLambda関数のみを更新することを理解した。
+
+  - maxTokensは回答全体を要約するための設定ではなく、
+    最大出力トークン数を指定する設定であることを、
+    実際の回答及びstopReasonから確認できた。
+
+  - 出力トークン数を削減することで、
+    推論費用や実行時間を削減できる可能性がある一方、
+    回答の網羅性や完結性が低下することが分かった。
+
+  - AIアプリケーションの運用では、
+    回答品質・応答時間・推論費用のトレードオフを
+    考慮する必要があると考えた。
+
+  - 切り戻し作業で古いplanを適用してエラーとなった
+    経験から、Terraformの設定ファイル、planファイル、
+    stateファイル及び実際のAWSリソースの状態を
+    区別して理解することの重要性を学んだ。
+
+  - デプロイや切り戻しの成功を判断する際には、
+    applyの成功メッセージだけではなく、
+    公開版のアプリケーションの動作及び実行ログを
+    確認する必要があると感じた。
+
+  - AIが提案した変更内容についても、技術的な実現可能性
+    だけでなく、利用ルール、権限、費用及び影響範囲を
+    人が確認した上で採用する必要があると感じた。
+
+
 
 ### 発展1 の記録
 
