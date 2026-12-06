@@ -5,6 +5,31 @@ locals {
   chat_function_name = "${var.project_name}-chat"
 }
 
+# Gemini APIキーを格納した既存シークレットを参照
+data "aws_secretsmanager_secret" "gemini_api_key" {
+  name = "simplechat/gemini-api-key"
+}
+
+# Gemini APIキーを読み取るための権限
+data "aws_iam_policy_document" "chat_lambda_gemini" {
+  statement {
+    actions = [
+      "secretsmanager:GetSecretValue"
+    ]
+
+    resources = [
+      data.aws_secretsmanager_secret.gemini_api_key.arn
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "chat_lambda_gemini" {
+  name = "gemini-secret-read"
+  role = aws_iam_role.chat_lambda.id
+
+  policy = data.aws_iam_policy_document.chat_lambda_gemini.json
+}
+
 # Lambda が引き受ける実行ロール
 data "aws_iam_policy_document" "lambda_assume_role" {
   statement {
@@ -85,12 +110,14 @@ resource "aws_lambda_function" "chat" {
     variables = {
       MODEL_ID                = var.model_id
       SHARED_BEDROCK_ROLE_ARN = var.shared_bedrock_role_arn
+      GEMINI_SECRET_ARN       = data.aws_secretsmanager_secret.gemini_api_key.arn
     }
   }
 
   depends_on = [
     aws_iam_role_policy_attachment.chat_lambda_basic,
     aws_iam_role_policy.chat_lambda_bedrock,
+    aws_iam_role_policy.chat_lambda_gemini,
     aws_cloudwatch_log_group.chat_lambda,
   ]
 }
