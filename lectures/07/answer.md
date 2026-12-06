@@ -1675,6 +1675,7 @@
 - 片付けの状況：済（2026年12月6日）
 - `terraform destroy` の最後の行：Destroy complete! Resources: 37 destroyed.
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：バケット simplechat-tfstate-<ACCOUNT_ID>-us-east-1 を削除しました。
+ 
 【補足コメント】
 - AWS Secrets Managerに保存したGemini APIキー（simplechat/gemini-api-key）を、復旧期間を設けずに削除した。
 - 削除後に describe-secret を実行し、以下の結果が返ることから、シークレットが存在しないことを確認した。
